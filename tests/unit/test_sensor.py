@@ -4,9 +4,12 @@
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from apyhiveapi.devices.heating import Climate
 from apyhiveapi.devices.sensor import Sensor
 from apyhiveapi.helper.hivedataclasses import Device, SessionConfig
 from apyhiveapi.helper.map import Map
+
+_BOOST_MINUTES = 25
 
 
 def _make_session(products=None, devices=None):
@@ -290,3 +293,35 @@ class TestSensorGetSensorUnknownHiveType:
         result = await sensor.get_sensor(d)
         # Neither branch sets device.status; device returned as-is via set_cached_device
         assert result is not None
+
+
+class TestHeatingBoostTimeSensor:
+    """Heating_Boost_Time reports the minutes left of a heating boost."""
+
+    @staticmethod
+    def _make_sensor(boost):
+        session = _make_session(
+            products={"heat-1": {"type": "heating", "state": {"boost": boost}}},
+            devices={"dev-1": {"props": {"online": True}}},
+        )
+        session.heating = Climate(session=session)
+        return Sensor(session=session)
+
+    async def test_boost_on_sets_state_to_minutes_remaining(self):
+        """An active boost sets status['state'] to the minutes remaining."""
+        sensor = self._make_sensor(boost=_BOOST_MINUTES)
+        d = _make_device(
+            hive_id="heat-1", hive_type="Heating_Boost_Time", ha_type="sensor"
+        )
+        result = await sensor.get_sensor(d)
+        assert result.status == {"state": _BOOST_MINUTES}
+
+    async def test_boost_off_sets_state_to_none(self):
+        """With no boost running, status['state'] is None."""
+        sensor = self._make_sensor(boost=None)
+        d = _make_device(
+            hive_id="heat-1", hive_type="Heating_Boost_Time", ha_type="sensor"
+        )
+        result = await sensor.get_sensor(d)
+        assert result.status == {"state": None}
+        sensor.session.helper.error_check.assert_not_called()

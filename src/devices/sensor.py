@@ -24,6 +24,7 @@ sensor_commands = {
     "Heating_State": lambda s, d: s.session.heating.get_state(d),
     "Heating_Mode": lambda s, d: s.session.heating.get_mode(d),
     "Heating_Boost": lambda s, d: s.session.heating.get_boost_status(d),
+    "Heating_Boost_Time": lambda s, d: s.session.heating.get_boost_time(d),
     "Hotwater_State": lambda s, d: s.session.hotwater.get_state(d),
     "Hotwater_Mode": lambda s, d: s.session.hotwater.get_mode(d),
     "Hotwater_Boost": lambda s, d: s.session.hotwater.get_boost(d),
