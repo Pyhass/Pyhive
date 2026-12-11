@@ -6,6 +6,8 @@ from apyhiveapi.devices.sensor import Sensor
 from apyhiveapi.helper.hivedataclasses import Device, SessionConfig
 from apyhiveapi.helper.map import Map
 
+_BOOST_MINUTES = 25
+
 
 def _make_sensor(products=None, devices=None):
     """Build a Sensor with a mocked session."""
@@ -126,3 +128,35 @@ class TestGetSensor:
         d = _make_device(hive_type="Availability")
         await sensor.get_sensor(d)
         sensor.session.helper.device_recovered.assert_not_called()
+
+
+class TestHeatingBoostTimeSensor:
+    """Tests for the Heating_Boost_Time sensor against the bundled fixture."""
+
+    async def test_discovered_for_each_heating_and_trv_product(self, file_session):
+        """Every heating and trvcontrol product gets a Boost Time sensor."""
+        expected = {
+            product["id"]
+            for product in file_session.data.products.values()
+            if product["type"] in ("heating", "trvcontrol")
+        }
+        discovered = {
+            d.hive_id
+            for d in file_session.device_list["sensor"]
+            if d.hive_type == "Heating_Boost_Time"
+        }
+        assert expected
+        assert discovered == expected
+
+    async def test_state_follows_boost(self, file_session):
+        """State is None with no boost running, then the minutes remaining."""
+        for device in file_session.device_list["sensor"]:
+            if device.hive_type != "Heating_Boost_Time":
+                continue
+            result = await file_session.sensor.get_sensor(device)
+            assert result.status == {"state": None}
+
+            state = file_session.data.products[device.hive_id]["state"]
+            state["boost"] = _BOOST_MINUTES
+            result = await file_session.sensor.get_sensor(device)
+            assert result.status == {"state": _BOOST_MINUTES}

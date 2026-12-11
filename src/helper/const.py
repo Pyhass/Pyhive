@@ -115,6 +115,12 @@ PRODUCTS = {
             hive_type="Heating_Boost",
             category="diagnostic",
         ),
+        EntityConfig(
+            entity_type="sensor",
+            ha_name=" Boost Time",
+            hive_type="Heating_Boost_Time",
+            category="diagnostic",
+        ),
     ],
     "trvcontrol": [
         EntityConfig(entity_type="climate"),
@@ -146,6 +152,12 @@ PRODUCTS = {
             entity_type="sensor",
             ha_name=" Boost",
             hive_type="Heating_Boost",
+            category="diagnostic",
+        ),
+        EntityConfig(
+            entity_type="sensor",
+            ha_name=" Boost Time",
+            hive_type="Heating_Boost_Time",
             category="diagnostic",
         ),
     ],
