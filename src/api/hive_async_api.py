@@ -13,7 +13,12 @@ from aiohttp import (
     web_exceptions,
 )
 
-from ..helper.const import HTTP_FORBIDDEN, HTTP_UNAUTHORIZED
+from ..helper.const import (
+    HTTP_FORBIDDEN,
+    HTTP_UNAUTHORIZED,
+    NODES_API_URL,
+    NODES_HEADERS,
+)
 from ..helper.hive_exceptions import FileInUse, HiveApiError, HiveAuthError, NoApiToken
 
 _LOGGER = logging.getLogger(__name__)
@@ -59,7 +64,12 @@ class HiveApiAsync:
         return self.websession
 
     async def request(self, method: str, url: str, **kwargs) -> ClientResponse:
-        """Make a request."""
+        """Make a request.
+
+        Pass ``headers`` to add to or replace the default request headers, and
+        ``bearer=True`` for services that expect an ``Authorization: Bearer``
+        header rather than the bare token.
+        """
         _LOGGER.debug("API %s request to %s", method.upper(), url)
         data = kwargs.get("data", None)
 
@@ -67,6 +77,7 @@ class HiveApiAsync:
             "content-type": "application/json",
             "Accept": "*/*",
             "User-Agent": "Hive/12.04.0 iOS/18.3.1 Apple",
+            **(kwargs.get("headers") or {}),
         }
         try:
             headers["Authorization"] = self.session.tokens.token_data["token"]
@@ -82,6 +93,9 @@ class HiveApiAsync:
             len(auth_token),
             auth_token[-4:] if len(auth_token) >= 4 else auth_token,  # noqa: PLR2004
         )
+
+        if kwargs.get("bearer"):
+            headers["Authorization"] = f"Bearer {auth_token}"
 
         timeout = ClientTimeout(total=self.timeout)
         req_start = time.monotonic()
@@ -118,11 +132,11 @@ class HiveApiAsync:
         )
         raise HiveApiError
 
-    async def _call_endpoint(self, method: str, url: str, data=None) -> dict:
+    async def _call_endpoint(self, method: str, url: str, data=None, **kwargs) -> dict:
         """Call an endpoint and return {"original": status, "parsed": json}."""
         json_return: dict = {}
         try:
-            resp = await self.request(method, url, data=data)
+            resp = await self.request(method, url, data=data, **kwargs)
             json_return.update({"original": resp.status})
             json_return.update({"parsed": await resp.json(content_type=None)})
         except asyncio.TimeoutError:
@@ -136,6 +150,20 @@ class HiveApiAsync:
     async def get_all(self):
         """Build and query all endpoint."""
         return await self._call_endpoint("get", self.urls["all"])
+
+    async def get_nodes(self, home_id: str):
+        """Get every node in a home, including EV chargers.
+
+        This is a different service from ``get_all``, which leaves out EV
+        chargers. The reply holds personal and security details, so do not log
+        it.
+        """
+        return await self._call_endpoint(
+            "get",
+            f"{NODES_API_URL}/omnia/nodes?homeId={home_id}",
+            headers=NODES_HEADERS,
+            bearer=True,
+        )
 
     async def get_devices(self):
         """Call the get devices endpoint."""

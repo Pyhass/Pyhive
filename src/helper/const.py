@@ -29,6 +29,17 @@ HTTP_SERVICE_UNAVAILABLE = 503
 
 EXPECTED_DEVICE_DATA_LENGTH = 3
 
+# Service that lists every node in a home, including EV chargers.
+NODES_API_URL = "https://hive.bgchprod.info"
+# Identifies the Hive app to that service. It is the same in every copy of the
+# app and gives no access without a signed-in user's token.
+NODES_API_KEY = "7Y1kj281ay64CAik9YTcnaFNqdiSPksW5XP2GZ4T"  # pragma: allowlist secret
+NODES_HEADERS = {
+    "Accept": "application/vnd.alertme.zoo-6.5.0+json",
+    "X-AlertMe-Client": "Honeycomb React Native App",
+    "x-api-key": NODES_API_KEY,
+}
+
 
 HIVETOHA: dict[str, Any] = {
     "Attribute": {True: "Online", False: "Offline"},
@@ -251,6 +262,34 @@ PRODUCTS = {
 }
 
 DEVICES = {
+    "evcharger": [
+        EntityConfig(
+            entity_type="sensor",
+            ha_name=" Status",
+            hive_type="EV_Charger_Status",
+        ),
+        EntityConfig(
+            entity_type="sensor",
+            ha_name=" Power",
+            hive_type="Power",
+        ),
+        EntityConfig(
+            entity_type="sensor",
+            ha_name=" Session Energy",
+            hive_type="EV_Charger_Session_Energy",
+        ),
+        EntityConfig(
+            entity_type="sensor",
+            ha_name=" Session Duration",
+            hive_type="EV_Charger_Session_Duration",
+        ),
+        EntityConfig(
+            entity_type="sensor",
+            ha_name=" Availability",
+            hive_type="Availability",
+            category="diagnostic",
+        ),
+    ],
     "contactsensor": [
         EntityConfig(
             entity_type="sensor",

@@ -619,3 +619,28 @@ class TestSetStateJsonEncoding:
 
         parsed = json.loads(captured["data"])
         assert parsed["mode"] == 'MANUAL"injected'
+
+
+class TestGetNodes:
+    async def test_uses_the_nodes_service_with_a_bearer_token(self):
+        api = _make_api(json_data={"nodes": []})
+        result = await api.get_nodes("home-1")
+        assert result == {"original": 200, "parsed": {"nodes": []}}
+        call = api.websession.request.call_args
+        assert call.args == (
+            "get",
+            "https://hive.bgchprod.info/omnia/nodes?homeId=home-1",
+        )
+        headers = call.kwargs["headers"]
+        assert headers["Authorization"] == "Bearer test-token"
+        assert headers["Accept"] == "application/vnd.alertme.zoo-6.5.0+json"
+        assert headers["x-api-key"]
+        assert headers["X-AlertMe-Client"] == "Honeycomb React Native App"
+
+    async def test_other_calls_keep_their_headers(self):
+        api = _make_api()
+        await api.get_all()
+        headers = api.websession.request.call_args.kwargs["headers"]
+        assert headers["Authorization"] == "test-token"
+        assert headers["Accept"] == "*/*"
+        assert "x-api-key" not in headers

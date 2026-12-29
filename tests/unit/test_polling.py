@@ -32,6 +32,8 @@ def _make_polling():
     p._last_poll_slow = False
     p._slow_poll_threshold = 3
     p._stale_state_polls = {}
+    p.update_chargers = AsyncMock()
+    p.add_chargers = MagicMock()
     return p
 
 

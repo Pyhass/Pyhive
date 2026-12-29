@@ -32,6 +32,11 @@ sensor_commands = {
     "Availability": lambda s, d: s.online(d),
     "Connectivity": lambda s, d: s.online(d),
     "Power": lambda s, d: s.session.switch.get_power_usage(d),
+    "EV_Charger_Status": lambda s, d: s.session.charger.get_status(d),
+    "EV_Charger_Session_Energy": lambda s, d: s.session.charger.get_session_energy(d),
+    "EV_Charger_Session_Duration": lambda s, d: s.session.charger.get_session_duration(
+        d
+    ),
 }
 
 

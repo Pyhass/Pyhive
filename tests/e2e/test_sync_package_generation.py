@@ -19,6 +19,7 @@ Strategy
 from __future__ import annotations
 
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -222,3 +223,37 @@ class TestSyncPackageGeneration:
         assert "apyhiveapi" not in init_text, (
             "unasync did not replace 'apyhiveapi' with 'pyhiveapi' in __init__.py"
         )
+
+    def test_whole_generated_package_can_be_imported(self, tmp_path):
+        """Every generated module must load, without help from the async package.
+
+        The tests above stand in the async ``hive`` module, so they cannot see
+        code that only breaks once ``asyncio`` has become ``threading``.
+        """
+        source = tmp_path / "apyhiveapi"
+        shutil.copytree(_SRC, source, ignore=shutil.ignore_patterns("__pycache__"))
+        names = {"apyhiveapi": "pyhiveapi"}
+        rules = [
+            unasync.Rule(
+                f"/apyhiveapi/{folder}",
+                f"/pyhiveapi/{folder}",
+                additional_replacements={**names, "asyncio": "threading"},
+            )
+            for folder in ("", "devices/", "session/")
+        ]
+        rules.append(
+            unasync.Rule(
+                "/apyhiveapi/api/",
+                "/pyhiveapi/api/",
+                additional_replacements=names,
+            )
+        )
+        unasync.unasync_files([str(p) for p in source.rglob("*.py")], rules)
+        result = subprocess.run(
+            [sys.executable, "-c", "import pyhiveapi.hive"],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr

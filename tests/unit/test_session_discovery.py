@@ -53,6 +53,7 @@ def _make_stub(*, has_data=True):
     }
     s.get_devices = AsyncMock(return_value=True)
     s.update_tokens = AsyncMock()
+    s.discover_chargers = AsyncMock()
     s.create_devices = AsyncMock(return_value=s.device_list)
     return s
 

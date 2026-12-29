@@ -831,3 +831,30 @@ class TestError:
         api.error()
         assert api.json_return["original"] == "Error making API call"
         assert api.json_return["parsed"] == "Error making API call"
+
+
+class TestGetNodes:
+    def test_uses_the_nodes_service_with_a_bearer_token(self):
+        api = _make_api()
+        resp = _make_mock_response(json_data={"nodes": []})
+        with patch(
+            "apyhiveapi.api.hive_api.requests.get", return_value=resp
+        ) as mock_get:
+            result = api.get_nodes("home-1")
+        assert result == {"original": 200, "parsed": {"nodes": []}}
+        call = mock_get.call_args.kwargs
+        assert call["url"] == "https://hive.bgchprod.info/omnia/nodes?homeId=home-1"
+        assert call["headers"]["authorization"] == "Bearer test-token"
+        assert call["headers"]["Accept"] == "application/vnd.alertme.zoo-6.5.0+json"
+        assert call["headers"]["x-api-key"]
+        assert call["headers"]["X-AlertMe-Client"] == "Honeycomb React Native App"
+
+    def test_shared_headers_are_not_changed(self):
+        api = _make_api()
+        with patch(
+            "apyhiveapi.api.hive_api.requests.get", return_value=_make_mock_response()
+        ):
+            api.get_nodes("home-1")
+        assert api.headers["authorization"] == "test-token"
+        assert api.headers["Accept"] == "*/*"
+        assert "x-api-key" not in api.headers

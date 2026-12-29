@@ -7,6 +7,7 @@ import re
 import requests
 from pyquery import PyQuery
 
+from ..helper.const import NODES_API_URL, NODES_HEADERS
 from ..helper.hive_exceptions import HiveConnectionError
 
 _LOGGER = logging.getLogger(__name__)
@@ -56,8 +57,13 @@ class HiveApi:
             "authorization": "",
         }
 
-    def request(self, http_method, url, jsc=None):
-        """Make API request."""
+    def request(self, http_method, url, jsc=None, headers=None, bearer=False):
+        """Make API request.
+
+        Pass ``headers`` to add to or replace the default request headers, and
+        ``bearer=True`` for services that expect an ``Authorization: Bearer``
+        header rather than the bare token.
+        """
         _LOGGER.debug("request - Making %s request to: %s", http_method, url)
         if jsc:
             _LOGGER.debug("request - Request payload: %s", jsc)
@@ -67,37 +73,41 @@ class HiveApi:
         else:
             self.headers["authorization"] = self.token
 
+        request_headers = {**self.headers, **(headers or {})}
+        if bearer:
+            request_headers["authorization"] = f"Bearer {self.headers['authorization']}"
+
         _LOGGER.debug(
             "request - Request headers: %s",
-            {k: v for k, v in self.headers.items() if k.lower() != "authorization"},
+            {k: v for k, v in request_headers.items() if k.lower() != "authorization"},
         )
 
         try:
             if http_method == "GET":
                 return requests.get(
-                    url=url, headers=self.headers, data=jsc, timeout=self.timeout
+                    url=url, headers=request_headers, data=jsc, timeout=self.timeout
                 )
             if http_method == "POST":
                 return requests.post(
-                    url=url, headers=self.headers, data=jsc, timeout=self.timeout
+                    url=url, headers=request_headers, data=jsc, timeout=self.timeout
                 )
             if http_method == "DELETE":
                 return requests.delete(
-                    url=url, headers=self.headers, data=jsc, timeout=self.timeout
+                    url=url, headers=request_headers, data=jsc, timeout=self.timeout
                 )
             raise ValueError(f"Unsupported request type: {http_method}")
         except Exception as e:
             _LOGGER.error("Request failed: %s", e)
             raise
 
-    def _call_endpoint(self, http_method, url, jsc=None):
+    def _call_endpoint(self, http_method, url, jsc=None, **kwargs):
         """Call an endpoint and return a fresh result dict for this call."""
         json_return = {
             "original": _NO_RESPONSE,
             "parsed": _NO_RESPONSE,
         }
         try:
-            response = self.request(http_method, url, jsc)
+            response = self.request(http_method, url, jsc, **kwargs)
             if response is not None:
                 json_return["original"] = response.status_code
                 json_return["parsed"] = response.json()
@@ -148,6 +158,20 @@ class HiveApi:
         _LOGGER.debug("get_all - Fetching all devices/products/actions from Hive API")
         url = self.urls["base"] + self.urls["all"]
         return self._call_endpoint("GET", url)
+
+    def get_nodes(self, home_id):
+        """Get every node in a home, including EV chargers.
+
+        This is a different service from ``get_all``, which leaves out EV
+        chargers. The reply holds personal and security details, so do not log
+        it.
+        """
+        return self._call_endpoint(
+            "GET",
+            f"{NODES_API_URL}/omnia/nodes?homeId={home_id}",
+            headers=NODES_HEADERS,
+            bearer=True,
+        )
 
     def get_devices(self):
         """Call the get devices endpoint."""
