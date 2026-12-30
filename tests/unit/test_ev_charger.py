@@ -10,7 +10,7 @@ from aiohttp.web import HTTPException
 from apyhiveapi import Hive
 from apyhiveapi.helper.ev_charger import parse_chargers
 from apyhiveapi.helper.hive_exceptions import HiveApiError, HiveAuthError
-from apyhiveapi.session.chargers import MAX_CHARGER_FAILURES
+from apyhiveapi.session.chargers import DISCOVERY_ATTEMPTS, MAX_CHARGER_FAILURES
 
 _CLASS = "http://alertme.com/schema/json/node.class."
 _ID = "evse-0000-0000-0000-000000000001"
@@ -72,6 +72,7 @@ async def _started(*nodes):
     await hive.start_session({})
     hive.config.file = False
     hive.api.get_nodes = AsyncMock(return_value=_reply(*nodes))
+    hive.api.get_node = AsyncMock(return_value=_reply(_evse()))
     await hive.discover_chargers()
     await hive.create_devices()
     return hive
@@ -165,7 +166,17 @@ class TestDiscovery:
         hive = await _started(_node("thermostat", "t1"))
         await hive.update_chargers()
         hive.api.get_nodes.assert_awaited_once()
+        hive.api.get_node.assert_not_awaited()
         assert hive.chargers == {}
+
+    async def test_one_lost_request_at_start_up_is_tried_again(self, caplog):
+        hive = await _started()
+        hive.api.get_nodes = AsyncMock(
+            side_effect=[asyncio.TimeoutError, _reply(_evse())]
+        )
+        await hive.discover_chargers()
+        assert _ID in hive.chargers
+        assert "Could not check for Hive EV chargers" not in caplog.text
 
     async def test_skipped_in_file_mode(self):
         hive = Hive(username="use@file.com", password="")
@@ -187,9 +198,10 @@ class TestDiscovery:
     )
     async def test_failure_does_not_affect_other_devices(self, error, caplog):
         hive = await _started()
-        hive.api.get_nodes.side_effect = error
+        hive.api.get_nodes = AsyncMock(side_effect=error)
         with caplog.at_level(logging.WARNING):
             await hive.discover_chargers()
+        assert hive.api.get_nodes.await_count == DISCOVERY_ATTEMPTS
         assert "Could not check for Hive EV chargers" in caplog.text
         assert hive.device_list["climate"]
 
@@ -203,17 +215,45 @@ class TestDiscovery:
 
 class TestUpdates:
     async def test_poll_refreshes_readings(self):
-        hive = await _started(_evse())
-        hive.api.get_nodes.return_value = _reply(_charging())
+        hive = await _started(_station(), _evse())
+        hive.api.get_node.return_value = _reply(_charging())
         hive.get_devices = AsyncMock(return_value=True)
         assert await hive._poll_devices() is True
+        props = hive.data.devices[_ID]["props"]
+        assert props["status"] == "CHARGING"
+        # Only read at start-up, so they must be kept.
+        assert (props["model"], props["version"]) == ("Example Model", "1.2.3")
+
+    async def test_polls_ask_for_the_charger_only(self):
+        """The full list is large and holds private details."""
+        hive = await _started(_station(), _evse())
+        for _ in range(3):
+            await hive.update_chargers()
+        hive.api.get_nodes.assert_awaited_once()
+        assert hive.api.get_node.await_count == 3
+        hive.api.get_node.assert_awaited_with(_ID)
+
+    async def test_one_failing_charger_does_not_affect_another(self):
+        second = "evse-2"
+        hive = await _started(_evse(), _evse(second, "Garage"))
+
+        async def get_node(node_id):
+            if node_id == second:
+                raise HiveApiError
+            return _reply(_charging())
+
+        hive.api.get_node = get_node
+        for _ in range(MAX_CHARGER_FAILURES):
+            await hive.update_chargers()
         assert hive.data.devices[_ID]["props"]["status"] == "CHARGING"
+        assert hive.data.devices[_ID]["props"]["online"] is True
+        assert hive.data.devices[second]["props"]["online"] is False
 
     async def test_failed_poll_does_not_ask_for_chargers(self):
         hive = await _started(_evse())
         hive.get_devices = AsyncMock(return_value=False)
         assert await hive._poll_devices() is False
-        hive.api.get_nodes.assert_awaited_once()
+        hive.api.get_node.assert_not_awaited()
 
     async def test_charger_survives_the_main_device_refresh(self):
         hive = await _started(_evse())
@@ -224,22 +264,23 @@ class TestUpdates:
 
     async def test_goes_offline_only_after_repeated_failures(self):
         hive = await _started(_evse())
-        hive.api.get_nodes.side_effect = HiveApiError
+        hive.api.get_node.side_effect = HiveApiError
         for _ in range(MAX_CHARGER_FAILURES - 1):
             await hive.update_chargers()
         assert hive.data.devices[_ID]["props"]["online"] is True
         await hive.update_chargers()
         assert hive.data.devices[_ID]["props"]["online"] is False
 
-        hive.api.get_nodes.side_effect = None
+        hive.api.get_node.side_effect = None
         await hive.update_chargers()
         assert hive.data.devices[_ID]["props"]["online"] is True
-        assert hive._charger_failures == 0
+        assert hive._charger_failures == {}
 
     async def test_charger_missing_from_the_reply_goes_offline(self):
         hive = await _started(_evse())
-        hive.api.get_nodes.return_value = _reply()
-        await hive.update_chargers()
+        hive.api.get_node.return_value = _reply()
+        for _ in range(MAX_CHARGER_FAILURES):
+            await hive.update_chargers()
         assert hive.data.devices[_ID]["props"]["online"] is False
 
 

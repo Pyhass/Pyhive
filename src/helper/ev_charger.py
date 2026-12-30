@@ -38,7 +38,7 @@ def parse_chargers(nodes: list[dict]) -> dict[str, dict]:
     details for the charger, which must not reach the session data or the logs.
 
     Args:
-        nodes: The ``nodes`` list returned by ``get_nodes``.
+        nodes: The ``nodes`` list returned by ``get_nodes`` or ``get_node``.
 
     Returns:
         dict: Chargers shaped like the devices and products from ``/nodes/all``.

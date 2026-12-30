@@ -74,7 +74,7 @@ class HiveSession(
         self.device_list: dict[str, list[Device]] = {}
         self.hub_id = None
         self.chargers: dict[str, dict] = {}
-        self._charger_failures = 0
+        self._charger_failures: dict[str, int] = {}
         self._last_poll_slow = False
         self._slow_poll_threshold = 3
         self._stale_state_polls: dict[str, int] = {}

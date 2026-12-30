@@ -25,6 +25,11 @@ _REQUEST_ERRORS = (OSError, RuntimeError, json.JSONDecodeError)
 _SSO_ASSIGNMENT = re.compile(r"""window\.(\w+)\s*=\s*(["'])(.*?)\2""")
 
 
+def _hide_query(error, query):
+    """Return an error's text without the query of the URL it quotes."""
+    return str(error).replace(f"?{query}", "") if query else str(error)
+
+
 class HiveApi:
     """Hive API Code."""
 
@@ -64,7 +69,8 @@ class HiveApi:
         ``bearer=True`` for services that expect an ``Authorization: Bearer``
         header rather than the bare token.
         """
-        _LOGGER.debug("request - Making %s request to: %s", http_method, url)
+        log_url, _, query = url.partition("?")  # the query can hold the home's ID
+        _LOGGER.debug("request - Making %s request to: %s", http_method, log_url)
         if jsc:
             _LOGGER.debug("request - Request payload: %s", jsc)
 
@@ -97,7 +103,7 @@ class HiveApi:
                 )
             raise ValueError(f"Unsupported request type: {http_method}")
         except Exception as e:
-            _LOGGER.error("Request failed: %s", e)
+            _LOGGER.error("Request failed: %s", _hide_query(e, query))
             raise
 
     def _call_endpoint(self, http_method, url, jsc=None, **kwargs):
@@ -106,15 +112,18 @@ class HiveApi:
             "original": _NO_RESPONSE,
             "parsed": _NO_RESPONSE,
         }
+        log_url, _, query = url.partition("?")
         try:
             response = self.request(http_method, url, jsc, **kwargs)
             if response is not None:
                 json_return["original"] = response.status_code
                 json_return["parsed"] = response.json()
             else:
-                _LOGGER.error("No response from Hive API call to %s", url)
+                _LOGGER.error("No response from Hive API call to %s", log_url)
         except _REQUEST_ERRORS as e:
-            _LOGGER.error("Hive API call to %s failed: %s", url, e)
+            _LOGGER.error(
+                "Hive API call to %s failed: %s", log_url, _hide_query(e, query)
+            )
             json_return = self.error()
 
         return json_return
@@ -163,12 +172,21 @@ class HiveApi:
         """Get every node in a home, including EV chargers.
 
         This is a different service from ``get_all``, which leaves out EV
-        chargers. The reply holds personal and security details, so do not log
-        it.
+        chargers. The reply is large and holds personal and security details,
+        so do not log it, and use ``get_node`` for regular updates.
         """
         return self._call_endpoint(
             "GET",
             f"{NODES_API_URL}/omnia/nodes?homeId={home_id}",
+            headers=NODES_HEADERS,
+            bearer=True,
+        )
+
+    def get_node(self, node_id):
+        """Get one node, in the same shape as ``get_nodes``."""
+        return self._call_endpoint(
+            "GET",
+            f"{NODES_API_URL}/omnia/nodes/{node_id}",
             headers=NODES_HEADERS,
             bearer=True,
         )

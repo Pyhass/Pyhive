@@ -70,7 +70,8 @@ class HiveApiAsync:
         ``bearer=True`` for services that expect an ``Authorization: Bearer``
         header rather than the bare token.
         """
-        _LOGGER.debug("API %s request to %s", method.upper(), url)
+        log_url = url.partition("?")[0]  # the query can hold the home's ID
+        _LOGGER.debug("API %s request to %s", method.upper(), log_url)
         data = kwargs.get("data", None)
 
         headers = {
@@ -107,7 +108,7 @@ class HiveApiAsync:
             _LOGGER.debug(
                 "API %s %s completed in %.2fs — HTTP %s",
                 method.upper(),
-                url,
+                log_url,
                 req_duration,
                 resp.status,
             )
@@ -117,16 +118,16 @@ class HiveApiAsync:
         if resp.status in (HTTP_UNAUTHORIZED, HTTP_FORBIDDEN):
             _LOGGER.error(
                 "Hive token rejected calling %s - HTTP %s — response: %s",
-                url,
+                log_url,
                 resp.status,
                 resp_body[:200],
             )
             raise HiveAuthError(
-                f"Token expired or forbidden calling {url} — HTTP {resp.status}"
+                f"Token expired or forbidden calling {log_url} — HTTP {resp.status}"
             )
         _LOGGER.error(
             "Something has gone wrong calling %s - HTTP status is - %s — response: %s",
-            url,
+            log_url,
             resp.status,
             resp_body[:200],
         )
@@ -140,7 +141,9 @@ class HiveApiAsync:
             json_return.update({"original": resp.status})
             json_return.update({"parsed": await resp.json(content_type=None)})
         except asyncio.TimeoutError:
-            _LOGGER.warning("Hive API request timed out calling %s", url)
+            _LOGGER.warning(
+                "Hive API request timed out calling %s", url.partition("?")[0]
+            )
             raise
         except _REQUEST_ERRORS:
             await self.error()
@@ -155,12 +158,21 @@ class HiveApiAsync:
         """Get every node in a home, including EV chargers.
 
         This is a different service from ``get_all``, which leaves out EV
-        chargers. The reply holds personal and security details, so do not log
-        it.
+        chargers. The reply is large and holds personal and security details,
+        so do not log it, and use ``get_node`` for regular updates.
         """
         return await self._call_endpoint(
             "get",
             f"{NODES_API_URL}/omnia/nodes?homeId={home_id}",
+            headers=NODES_HEADERS,
+            bearer=True,
+        )
+
+    async def get_node(self, node_id: str):
+        """Get one node, in the same shape as ``get_nodes``."""
+        return await self._call_endpoint(
+            "get",
+            f"{NODES_API_URL}/omnia/nodes/{node_id}",
             headers=NODES_HEADERS,
             bearer=True,
         )

@@ -1,6 +1,7 @@
 """Unit tests for HiveApi (sync)."""
 
 import json
+import logging
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -848,6 +849,27 @@ class TestGetNodes:
         assert call["headers"]["Accept"] == "application/vnd.alertme.zoo-6.5.0+json"
         assert call["headers"]["x-api-key"]
         assert call["headers"]["X-AlertMe-Client"] == "Honeycomb React Native App"
+
+    def test_get_node_asks_for_one_node(self):
+        api = _make_api()
+        with patch(
+            "apyhiveapi.api.hive_api.requests.get", return_value=_make_mock_response()
+        ) as mock_get:
+            api.get_node("node-1")
+        call = mock_get.call_args.kwargs
+        assert call["url"] == "https://hive.bgchprod.info/omnia/nodes/node-1"
+        assert call["headers"]["authorization"] == "Bearer test-token"
+
+    def test_home_id_is_not_logged(self, caplog):
+        api = _make_api()
+        error = OSError("Max retries exceeded with url: /omnia/nodes?homeId=home-1")
+        with (
+            caplog.at_level(logging.DEBUG),
+            patch("apyhiveapi.api.hive_api.requests.get", side_effect=error),
+        ):
+            api.get_nodes("home-1")
+        assert "Max retries exceeded" in caplog.text
+        assert "home-1" not in caplog.text
 
     def test_shared_headers_are_not_changed(self):
         api = _make_api()
