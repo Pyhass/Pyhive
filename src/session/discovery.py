@@ -222,6 +222,8 @@ class DiscoveryMixin:
             _LOGGER.error("No devices or products returned from Hive API.")
             raise HiveUnknownConfiguration
 
+        await self.discover_chargers()  # type: ignore[attr-defined]
+
         return await self.create_devices()
 
     async def create_devices(  # noqa: PLR0912, PLR0915

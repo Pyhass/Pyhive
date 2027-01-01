@@ -7,6 +7,7 @@ import re
 import requests
 from pyquery import PyQuery
 
+from ..helper.const import NODES_API_URL, NODES_HEADERS
 from ..helper.hive_exceptions import HiveConnectionError
 
 _LOGGER = logging.getLogger(__name__)
@@ -22,6 +23,11 @@ _REQUEST_ERRORS = (OSError, RuntimeError, json.JSONDecodeError)
 # assignments. The value quoting changed from double to single quotes on
 # 2026-10-20, so accept either (and require the closing quote to match).
 _SSO_ASSIGNMENT = re.compile(r"""window\.(\w+)\s*=\s*(["'])(.*?)\2""")
+
+
+def _hide_query(error, query):
+    """Return an error's text without the query of the URL it quotes."""
+    return str(error).replace(f"?{query}", "") if query else str(error)
 
 
 class HiveApi:
@@ -56,9 +62,15 @@ class HiveApi:
             "authorization": "",
         }
 
-    def request(self, http_method, url, jsc=None):
-        """Make API request."""
-        _LOGGER.debug("request - Making %s request to: %s", http_method, url)
+    def request(self, http_method, url, jsc=None, headers=None, bearer=False):
+        """Make API request.
+
+        Pass ``headers`` to add to or replace the default request headers, and
+        ``bearer=True`` for services that expect an ``Authorization: Bearer``
+        header rather than the bare token.
+        """
+        log_url, _, query = url.partition("?")  # the query can hold the home's ID
+        _LOGGER.debug("request - Making %s request to: %s", http_method, log_url)
         if jsc:
             _LOGGER.debug("request - Request payload: %s", jsc)
 
@@ -67,44 +79,51 @@ class HiveApi:
         else:
             self.headers["authorization"] = self.token
 
+        request_headers = {**self.headers, **(headers or {})}
+        if bearer:
+            request_headers["authorization"] = f"Bearer {self.headers['authorization']}"
+
         _LOGGER.debug(
             "request - Request headers: %s",
-            {k: v for k, v in self.headers.items() if k.lower() != "authorization"},
+            {k: v for k, v in request_headers.items() if k.lower() != "authorization"},
         )
 
         try:
             if http_method == "GET":
                 return requests.get(
-                    url=url, headers=self.headers, data=jsc, timeout=self.timeout
+                    url=url, headers=request_headers, data=jsc, timeout=self.timeout
                 )
             if http_method == "POST":
                 return requests.post(
-                    url=url, headers=self.headers, data=jsc, timeout=self.timeout
+                    url=url, headers=request_headers, data=jsc, timeout=self.timeout
                 )
             if http_method == "DELETE":
                 return requests.delete(
-                    url=url, headers=self.headers, data=jsc, timeout=self.timeout
+                    url=url, headers=request_headers, data=jsc, timeout=self.timeout
                 )
             raise ValueError(f"Unsupported request type: {http_method}")
         except Exception as e:
-            _LOGGER.error("Request failed: %s", e)
+            _LOGGER.error("Request failed: %s", _hide_query(e, query))
             raise
 
-    def _call_endpoint(self, http_method, url, jsc=None):
+    def _call_endpoint(self, http_method, url, jsc=None, **kwargs):
         """Call an endpoint and return a fresh result dict for this call."""
         json_return = {
             "original": _NO_RESPONSE,
             "parsed": _NO_RESPONSE,
         }
+        log_url, _, query = url.partition("?")
         try:
-            response = self.request(http_method, url, jsc)
+            response = self.request(http_method, url, jsc, **kwargs)
             if response is not None:
                 json_return["original"] = response.status_code
                 json_return["parsed"] = response.json()
             else:
-                _LOGGER.error("No response from Hive API call to %s", url)
+                _LOGGER.error("No response from Hive API call to %s", log_url)
         except _REQUEST_ERRORS as e:
-            _LOGGER.error("Hive API call to %s failed: %s", url, e)
+            _LOGGER.error(
+                "Hive API call to %s failed: %s", log_url, _hide_query(e, query)
+            )
             json_return = self.error()
 
         return json_return
@@ -148,6 +167,29 @@ class HiveApi:
         _LOGGER.debug("get_all - Fetching all devices/products/actions from Hive API")
         url = self.urls["base"] + self.urls["all"]
         return self._call_endpoint("GET", url)
+
+    def get_nodes(self, home_id):
+        """Get every node in a home, including EV chargers.
+
+        This is a different service from ``get_all``, which leaves out EV
+        chargers. The reply is large and holds personal and security details,
+        so do not log it, and use ``get_node`` for regular updates.
+        """
+        return self._call_endpoint(
+            "GET",
+            f"{NODES_API_URL}/omnia/nodes?homeId={home_id}",
+            headers=NODES_HEADERS,
+            bearer=True,
+        )
+
+    def get_node(self, node_id):
+        """Get one node, in the same shape as ``get_nodes``."""
+        return self._call_endpoint(
+            "GET",
+            f"{NODES_API_URL}/omnia/nodes/{node_id}",
+            headers=NODES_HEADERS,
+            bearer=True,
+        )
 
     def get_devices(self):
         """Call the get devices endpoint."""

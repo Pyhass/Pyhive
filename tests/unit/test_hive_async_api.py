@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
@@ -619,3 +620,55 @@ class TestSetStateJsonEncoding:
 
         parsed = json.loads(captured["data"])
         assert parsed["mode"] == 'MANUAL"injected'
+
+
+class TestGetNodes:
+    async def test_uses_the_nodes_service_with_a_bearer_token(self):
+        api = _make_api(json_data={"nodes": []})
+        result = await api.get_nodes("home-1")
+        assert result == {"original": 200, "parsed": {"nodes": []}}
+        call = api.websession.request.call_args
+        assert call.args == (
+            "get",
+            "https://hive.bgchprod.info/omnia/nodes?homeId=home-1",
+        )
+        headers = call.kwargs["headers"]
+        assert headers["Authorization"] == "Bearer test-token"
+        assert headers["Accept"] == "application/vnd.alertme.zoo-6.5.0+json"
+        assert headers["x-api-key"]
+        assert headers["X-AlertMe-Client"] == "Honeycomb React Native App"
+
+    async def test_get_node_asks_for_one_node(self):
+        api = _make_api(json_data={"nodes": []})
+        await api.get_node("node-1")
+        call = api.websession.request.call_args
+        assert call.args == ("get", "https://hive.bgchprod.info/omnia/nodes/node-1")
+        assert call.kwargs["headers"]["Authorization"] == "Bearer test-token"
+        assert call.kwargs["headers"]["x-api-key"]
+
+    @pytest.mark.parametrize("status", [200, 401, 500])
+    async def test_home_id_is_not_logged(self, status, caplog):
+        api = _make_api(status=status, json_data={"nodes": []})
+        with caplog.at_level(logging.DEBUG):
+            try:
+                await api.get_nodes("home-1")
+            except (HiveApiError, HiveAuthError) as err:
+                assert "home-1" not in str(err)
+        assert "/omnia/nodes" in caplog.text
+        assert "home-1" not in caplog.text
+
+    async def test_home_id_is_not_logged_on_a_timeout(self, caplog):
+        api = _make_api()
+        with patch.object(api, "request", side_effect=asyncio.TimeoutError):
+            with pytest.raises(asyncio.TimeoutError):
+                await api.get_nodes("home-1")
+        assert "/omnia/nodes" in caplog.text
+        assert "home-1" not in caplog.text
+
+    async def test_other_calls_keep_their_headers(self):
+        api = _make_api()
+        await api.get_all()
+        headers = api.websession.request.call_args.kwargs["headers"]
+        assert headers["Authorization"] == "test-token"
+        assert headers["Accept"] == "*/*"
+        assert "x-api-key" not in headers

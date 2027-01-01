@@ -13,7 +13,12 @@ from aiohttp import (
     web_exceptions,
 )
 
-from ..helper.const import HTTP_FORBIDDEN, HTTP_UNAUTHORIZED
+from ..helper.const import (
+    HTTP_FORBIDDEN,
+    HTTP_UNAUTHORIZED,
+    NODES_API_URL,
+    NODES_HEADERS,
+)
 from ..helper.hive_exceptions import FileInUse, HiveApiError, HiveAuthError, NoApiToken
 
 _LOGGER = logging.getLogger(__name__)
@@ -59,14 +64,21 @@ class HiveApiAsync:
         return self.websession
 
     async def request(self, method: str, url: str, **kwargs) -> ClientResponse:
-        """Make a request."""
-        _LOGGER.debug("API %s request to %s", method.upper(), url)
+        """Make a request.
+
+        Pass ``headers`` to add to or replace the default request headers, and
+        ``bearer=True`` for services that expect an ``Authorization: Bearer``
+        header rather than the bare token.
+        """
+        log_url = url.partition("?")[0]  # the query can hold the home's ID
+        _LOGGER.debug("API %s request to %s", method.upper(), log_url)
         data = kwargs.get("data", None)
 
         headers = {
             "content-type": "application/json",
             "Accept": "*/*",
             "User-Agent": "Hive/12.04.0 iOS/18.3.1 Apple",
+            **(kwargs.get("headers") or {}),
         }
         try:
             headers["Authorization"] = self.session.tokens.token_data["token"]
@@ -83,6 +95,9 @@ class HiveApiAsync:
             auth_token[-4:] if len(auth_token) >= 4 else auth_token,  # noqa: PLR2004
         )
 
+        if kwargs.get("bearer"):
+            headers["Authorization"] = f"Bearer {auth_token}"
+
         timeout = ClientTimeout(total=self.timeout)
         req_start = time.monotonic()
         async with self._get_websession().request(
@@ -93,7 +108,7 @@ class HiveApiAsync:
             _LOGGER.debug(
                 "API %s %s completed in %.2fs — HTTP %s",
                 method.upper(),
-                url,
+                log_url,
                 req_duration,
                 resp.status,
             )
@@ -103,30 +118,32 @@ class HiveApiAsync:
         if resp.status in (HTTP_UNAUTHORIZED, HTTP_FORBIDDEN):
             _LOGGER.error(
                 "Hive token rejected calling %s - HTTP %s — response: %s",
-                url,
+                log_url,
                 resp.status,
                 resp_body[:200],
             )
             raise HiveAuthError(
-                f"Token expired or forbidden calling {url} — HTTP {resp.status}"
+                f"Token expired or forbidden calling {log_url} — HTTP {resp.status}"
             )
         _LOGGER.error(
             "Something has gone wrong calling %s - HTTP status is - %s — response: %s",
-            url,
+            log_url,
             resp.status,
             resp_body[:200],
         )
         raise HiveApiError
 
-    async def _call_endpoint(self, method: str, url: str, data=None) -> dict:
+    async def _call_endpoint(self, method: str, url: str, data=None, **kwargs) -> dict:
         """Call an endpoint and return {"original": status, "parsed": json}."""
         json_return: dict = {}
         try:
-            resp = await self.request(method, url, data=data)
+            resp = await self.request(method, url, data=data, **kwargs)
             json_return.update({"original": resp.status})
             json_return.update({"parsed": await resp.json(content_type=None)})
         except asyncio.TimeoutError:
-            _LOGGER.warning("Hive API request timed out calling %s", url)
+            _LOGGER.warning(
+                "Hive API request timed out calling %s", url.partition("?")[0]
+            )
             raise
         except _REQUEST_ERRORS:
             await self.error()
@@ -136,6 +153,29 @@ class HiveApiAsync:
     async def get_all(self):
         """Build and query all endpoint."""
         return await self._call_endpoint("get", self.urls["all"])
+
+    async def get_nodes(self, home_id: str):
+        """Get every node in a home, including EV chargers.
+
+        This is a different service from ``get_all``, which leaves out EV
+        chargers. The reply is large and holds personal and security details,
+        so do not log it, and use ``get_node`` for regular updates.
+        """
+        return await self._call_endpoint(
+            "get",
+            f"{NODES_API_URL}/omnia/nodes?homeId={home_id}",
+            headers=NODES_HEADERS,
+            bearer=True,
+        )
+
+    async def get_node(self, node_id: str):
+        """Get one node, in the same shape as ``get_nodes``."""
+        return await self._call_endpoint(
+            "get",
+            f"{NODES_API_URL}/omnia/nodes/{node_id}",
+            headers=NODES_HEADERS,
+            bearer=True,
+        )
 
     async def get_devices(self):
         """Call the get devices endpoint."""

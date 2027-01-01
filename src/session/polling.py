@@ -164,7 +164,10 @@ class PollingMixin:
 
     async def _poll_devices(self) -> bool:
         """Fetch latest device state from the Hive API."""
-        return await self.get_devices("No_ID")
+        updated = await self.get_devices("No_ID")
+        if updated:
+            await self.update_chargers()  # type: ignore[attr-defined]
+        return updated
 
     async def update_data(self, _device: Device):
         """Get latest data for Hive nodes - rate limiting.
@@ -302,6 +305,7 @@ class PollingMixin:
             if tmp_devices:
                 self.data.devices = tmp_devices
             self.data.actions = tmp_actions
+            self.add_chargers()  # type: ignore[attr-defined]
             self.config.last_update = datetime.now()
             get_nodes_successful = True
         except HiveReauthRequired:

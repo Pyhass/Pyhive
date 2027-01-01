@@ -36,6 +36,7 @@ def _make_stub():
     p._last_poll_slow = False
     p._slow_poll_threshold = 3
     p._stale_state_polls = {}
+    p.add_chargers = MagicMock()
 
     # External dependencies (provided by HiveSession in real code)
     p.api = MagicMock()

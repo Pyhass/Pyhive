@@ -156,10 +156,11 @@ src/
 │   ├── device_registration.py   ← DeviceRegistrationMixin — Cognito device lifecycle
 │   └── srp_crypto.py            ← pure SRP/HKDF crypto functions and constants
 ├── session/
-│   ├── __init__.py              ← HiveSession — composes the four session mixins
+│   ├── __init__.py              ← HiveSession — composes the five session mixins
 │   ├── auth.py                  ← SessionAuthMixin — login, token refresh, retry backoff
 │   ├── polling.py               ← PollingMixin — rate-limited polling, cache, get_devices
-│   └── discovery.py             ← DiscoveryMixin — start_session, create_devices, add_list
+│   ├── discovery.py             ← DiscoveryMixin — start_session, create_devices, add_list
+│   └── chargers.py              ← ChargerMixin — EV charger discovery and updates
 ├── devices/
 │   ├── heating.py               ← HiveHeating / Climate
 │   ├── hotwater.py              ← HiveHotwater / WaterHeater
@@ -168,6 +169,7 @@ src/
 │   ├── sensor.py                ← HiveSensor / Sensor
 │   ├── hub.py                   ← HiveHub
 │   ├── action.py                ← HiveAction
+│   ├── charger.py               ← EVCharger (read-only)
 │   ├── boost.py                 ← BoostMixin (shared by heating + hotwater)
 │   └── color.py                 ← LightColorHandler (colour sub-domain for lights)
 └── helper/
@@ -176,6 +178,7 @@ src/
     ├── device_attributes.py     ← HiveAttributes — HA state attribute computation
     ├── device_handler_base.py   ← BaseDeviceHandler — shared set_state plumbing
     ├── compat_aliases.py        ← camelCase alias mixins for HA backwards compat
+    ├── ev_charger.py            ← parse_chargers — EV charger nodes → device shape
     ├── hive_helper.py           ← HiveHelper — name resolution, schedule parsing
     ├── hive_exceptions.py       ← all custom exceptions
     └── map.py                   ← Map — dict with attribute-style access
@@ -185,13 +188,14 @@ Shim files at `src/<module>.py` (e.g. `src/heating.py`, `src/action.py`, `src/se
 
 ### Core Session
 
-`src/session/__init__.py` — `HiveSession` inherits four mixins:
+`src/session/__init__.py` — `HiveSession` inherits five mixins:
 
 | Mixin | File | Responsibility |
 |---|---|---|
 | `SessionAuthMixin` | `session/auth.py` | Token storage, refresh at 90% lifetime, `_retry_login` backoff |
 | `PollingMixin` | `session/polling.py` | Rate-limited polling, entity cache, `update_data`, `get_devices` |
 | `DiscoveryMixin` | `session/discovery.py` | `start_session`, `create_devices`, `add_list`, file-mode loading |
+| `ChargerMixin` | `session/chargers.py` | EV charger discovery and updates, from a separate Hive service |
 | `SessionCompatMixin` | `helper/compat_aliases.py` | camelCase backwards-compat aliases |
 
 ### API Layer
@@ -215,6 +219,7 @@ After `start_session()`, device modules are available as attributes on `hive`:
 | `hive.sensor` | `Sensor` | `devices/sensor.py` | Motion and contact sensors |
 | `hive.hub` | `HiveHub` | `devices/hub.py` | Hub / Sense detection |
 | `hive.action` | `HiveAction` | `devices/action.py` | Hive automation actions |
+| `hive.charger` | `EVCharger` | `devices/charger.py` | EV chargers (read-only) |
 
 All device handlers inherit `BaseDeviceHandler` (`src/helper/device_handler_base.py`), which provides:
 
@@ -237,6 +242,7 @@ All device handlers inherit `BaseDeviceHandler` (`src/helper/device_handler_base
 | Contact Sensor | `binary_sensor` | `contactsensor` |
 | Hub / Sense | `binary_sensor` | `hub`, `sense` |
 | Actions | `switch` | `action` |
+| EV Charger (read-only) | `sensor` | `evcharger` |
 
 ### Device Discovery (`create_devices`)
 
